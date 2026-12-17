@@ -1,0 +1,77 @@
+# 部署 Hugo 博客 wendao 到 Cloudflare Pages
+# 项目名称：wendao，自定义域名：https://www.andyccr.com/
+# 必需密钥：
+#   - CLOUDFLARE_API_TOKEN：Cloudflare API 令牌，需具备 “Cloudflare Pages:Edit” 权限
+#   - CLOUDFLARE_ACCOUNT_ID：Cloudflare 账户 ID，值为 8b8a2de9df484f31a9e814488638f699
+
+name: "Build & deploy www.andyccr.com (Cloudflare Pages)"
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-www-andyccr-com
+  cancel-in-progress: false
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    env:
+      HUGO_VERSION: 0.151.2
+      SITE_URL: https://www.andyccr.com/
+      HAS_CF_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Hugo extended
+        run: |
+          wget -q -O "${RUNNER_TEMP}/hugo.deb" "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-amd64.deb"
+          sudo dpkg -i "${RUNNER_TEMP}/hugo.deb"
+          hugo version
+
+      - name: Build site
+        env:
+          HUGO_ENVIRONMENT: production
+          HUGO_CACHEDIR: ${{ runner.temp }}/hugo_cache
+        run: |
+          hugo --gc --minify --baseURL "${SITE_URL}"
+          test -f public/index.html
+          if grep -RIn '/wendao' public; then
+            echo "构建产物中仍残留 '/wendao' 链接，请检查 baseURL 或配置。"
+            exit 1
+          fi
+          if [ ! -f public/404.html ] && [ -f public/zhs/404.html ]; then
+            cp public/zhs/404.html public/404.html
+          fi
+
+      - name: Skip deploy
+        if: env.HAS_CF_TOKEN != 'true' || github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+        run: |
+          echo "跳过 Cloudflare Pages 部署。"
+          if [ "${HAS_CF_TOKEN}" != "true" ]; then
+            echo "原因：未配置 CLOUDFLARE_API_TOKEN 或 CLOUDFLARE_ACCOUNT_ID 密钥。"
+          fi
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            echo "原因：当前为 pull_request 事件，仅验证构建，不进行部署。"
+          fi
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "原因：当前分支不是 main（${GITHUB_REF}）。"
+          fi
+
+      - name: Deploy to Cloudflare Pages
+        if: env.HAS_CF_TOKEN == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy public --project-name=wendao --branch=main

@@ -2,9 +2,9 @@
 
 Andy Chen 的个人博客。站点基于 [Hugo](https://gohugo.io/)，版式参考 Journal / hugo-theme-diary：左侧栏 + 标题/日期列表。界面字体为 Montserrat，文章标题与正文为 Lora / 中文衬线。
 
-发布地址（Actions 构建后推送到 Andyccr/andyccr.github.io）：<https://andyccr.com/>
+发布地址（Actions 构建后部署到 Cloudflare Pages 项目 wendao）：<https://www.andyccr.com/>
 
-This is Andy Chen’s personal blog, built with Hugo. The layout follows the Journal / hugo-theme-diary sidebar + title/date list. UI type is Montserrat; titles and article body use Lora with CJK serif fallbacks. Published at: <https://andyccr.com/>
+This is Andy Chen’s personal blog, built with Hugo. The layout follows the Journal / hugo-theme-diary sidebar + title/date list. UI type is Montserrat; titles and article body use Lora with CJK serif fallbacks. Published at: <https://www.andyccr.com/>
 
 ## 语言 / Languages
 
