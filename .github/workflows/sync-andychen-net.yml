@@ -1,7 +1,7 @@
 name: Sync andychen.net
 
 # 把 content/zhs/posts/ 的文章按 andychen.net（Andyccr/Blog）原有模板同步过去。
-# 需要仓库 secret BLOG_SYNC_TOKEN（细粒度 PAT，仅授权 Andyccr/Blog 的 Contents: Read and write）。
+# 需要仓库 secret BLOG_SYNC_DEPLOY_KEY（Andyccr/Blog 的可写 SSH deploy key，仅限该仓库）。
 # 没有 secret、或是 PR 时：只做 dry-run，不推送。
 
 on:
@@ -33,7 +33,7 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     env:
-      HAS_SYNC_TOKEN: ${{ secrets.BLOG_SYNC_TOKEN != '' }}
+      HAS_SYNC_KEY: ${{ secrets.BLOG_SYNC_DEPLOY_KEY != '' }}
       UPDATE_EXISTING: ${{ inputs.update_existing || false }}
     steps:
       - name: Checkout wendao
@@ -50,11 +50,11 @@ jobs:
       - name: Decide mode
         id: mode
         run: |
-          if [ "$HAS_SYNC_TOKEN" = "true" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
+          if [ "$HAS_SYNC_KEY" = "true" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
             echo "push=true" >> "$GITHUB_OUTPUT"
           else
             echo "push=false" >> "$GITHUB_OUTPUT"
-            echo "只做 dry-run：BLOG_SYNC_TOKEN 未配置，或不是 main 分支。"
+            echo "只做 dry-run：BLOG_SYNC_DEPLOY_KEY 未配置，或不是 main 分支。"
           fi
 
       - name: Checkout Blog (read-only)
@@ -66,14 +66,14 @@ jobs:
           path: blog-repo
           persist-credentials: false
 
-      - name: Checkout Blog (with token)
+      - name: Checkout Blog (with deploy key)
         if: steps.mode.outputs.push == 'true'
         uses: actions/checkout@v4
         with:
           repository: Andyccr/Blog
           ref: main
           path: blog-repo
-          token: ${{ secrets.BLOG_SYNC_TOKEN }}
+          ssh-key: ${{ secrets.BLOG_SYNC_DEPLOY_KEY }}
 
       - name: Run sync
         env:
