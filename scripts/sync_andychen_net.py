@@ -34,7 +34,7 @@ except ImportError:  # pragma: no cover
 
 
 SITE_HOSTS = {"andychen.net", "www.andychen.net"}
-ASSET_BASE = "https://andyccr.com/"
+ASSET_BASE = "https://www.andyccr.com/"
 VISIBLE_COUNT = 15
 MARKDOWN_EXTENSIONS = ["extra", "sane_lists"]
 
