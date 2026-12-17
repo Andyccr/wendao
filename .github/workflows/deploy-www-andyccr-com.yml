@@ -1,0 +1,84 @@
+# 构建 Hugo 博客 wendao，并用 rsync 部署到 Azure VM (vm-andy-sites, 74.148.57.31) 的 /data/wendao
+# 由 Caddy 提供 https://www.andyccr.com/
+# 必需密钥：
+#   - AZURE_DEPLOY_KEY：专用 SSH 私钥，服务器端被 rrsync 限制为只能写 /data/wendao
+#   - AZURE_KNOWN_HOSTS：服务器主机公钥（ssh-keyscan 结果）
+
+name: "Build & deploy www.andyccr.com (Azure VM)"
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-www-andyccr-com
+  cancel-in-progress: false
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    env:
+      HUGO_VERSION: 0.151.2
+      SITE_URL: https://www.andyccr.com/
+      HAS_DEPLOY_KEY: "${{ secrets.AZURE_DEPLOY_KEY != '' && secrets.AZURE_KNOWN_HOSTS != '' }}"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Hugo extended
+        run: |
+          wget -q -O "${RUNNER_TEMP}/hugo.deb" "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-amd64.deb"
+          sudo dpkg -i "${RUNNER_TEMP}/hugo.deb"
+          hugo version
+
+      - name: Build site
+        env:
+          HUGO_ENVIRONMENT: production
+          HUGO_CACHEDIR: ${{ runner.temp }}/hugo_cache
+        run: |
+          hugo --gc --minify --baseURL "${SITE_URL}"
+          test -f public/index.html
+          if grep -RIn '/wendao' public; then
+            echo "构建产物中仍残留 '/wendao' 链接，请检查 baseURL 或配置。"
+            exit 1
+          fi
+          if [ ! -f public/404.html ] && [ -f public/zhs/404.html ]; then
+            cp public/zhs/404.html public/404.html
+          fi
+
+      - name: Skip deploy
+        if: env.HAS_DEPLOY_KEY != 'true' || github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+        run: |
+          echo "跳过 Azure 部署。"
+          if [ "${HAS_DEPLOY_KEY}" != "true" ]; then
+            echo "原因：未配置 AZURE_DEPLOY_KEY 或 AZURE_KNOWN_HOSTS 密钥。"
+          fi
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            echo "原因：当前为 pull_request 事件，仅验证构建，不进行部署。"
+          fi
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "原因：当前分支不是 main（${GITHUB_REF}）。"
+          fi
+
+      - name: Deploy to Azure VM (rsync)
+        if: env.HAS_DEPLOY_KEY == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          AZURE_DEPLOY_KEY: ${{ secrets.AZURE_DEPLOY_KEY }}
+          AZURE_KNOWN_HOSTS: ${{ secrets.AZURE_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$AZURE_DEPLOY_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$AZURE_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          rsync -az --delete --checksum \
+            -e "ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
+            public/ azureuser@74.148.57.31:/
+          rm -f ~/.ssh/deploy_key
