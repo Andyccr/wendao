@@ -1,10 +1,10 @@
-# 部署 Hugo 博客 wendao 到 Cloudflare Pages
+# 部署 Hugo 博客 wendao 到 Cloudflare Workers 静态资源
 # 项目名称：wendao，自定义域名：https://www.andyccr.com/
 # 必需密钥：
-#   - CLOUDFLARE_API_TOKEN：Cloudflare API 令牌，需具备 “Cloudflare Pages:Edit” 权限
+#   - CLOUDFLARE_API_TOKEN：Cloudflare API 令牌，需具备 “Cloudflare Workers 静态资源:Edit” 权限
 #   - CLOUDFLARE_ACCOUNT_ID：Cloudflare 账户 ID，值为 8b8a2de9df484f31a9e814488638f699
 
-name: "Build & deploy www.andyccr.com (Cloudflare Pages)"
+name: "Build & deploy www.andyccr.com (Cloudflare Workers 静态资源)"
 
 on:
   push:
@@ -57,7 +57,7 @@ jobs:
       - name: Skip deploy
         if: env.HAS_CF_TOKEN != 'true' || github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
         run: |
-          echo "跳过 Cloudflare Pages 部署。"
+          echo "跳过 Cloudflare Workers 静态资源 部署。"
           if [ "${HAS_CF_TOKEN}" != "true" ]; then
             echo "原因：未配置 CLOUDFLARE_API_TOKEN 或 CLOUDFLARE_ACCOUNT_ID 密钥。"
           fi
@@ -68,10 +68,10 @@ jobs:
             echo "原因：当前分支不是 main（${GITHUB_REF}）。"
           fi
 
-      - name: Deploy to Cloudflare Pages
+      - name: Deploy to Cloudflare Workers 静态资源
         if: env.HAS_CF_TOKEN == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy public --project-name=wendao --branch=main
+          command: deploy
