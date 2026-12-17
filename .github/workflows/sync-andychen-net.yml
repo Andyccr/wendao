@@ -1,0 +1,94 @@
+name: Sync andychen.net
+
+# 把 content/zhs/posts/ 的文章按 andychen.net（Andyccr/Blog）原有模板同步过去。
+# 需要仓库 secret BLOG_SYNC_DEPLOY_KEY（Andyccr/Blog 的可写 SSH deploy key，仅限该仓库）。
+# 没有 secret、或是 PR 时：只做 dry-run，不推送。
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "content/zhs/posts/**"
+      - "scripts/sync_andychen_net.py"
+  pull_request:
+    paths:
+      - "content/zhs/posts/**"
+      - "scripts/sync_andychen_net.py"
+      - ".github/workflows/sync-andychen-net.yml"
+  workflow_dispatch:
+    inputs:
+      update_existing:
+        description: "同时覆盖内容有差异的已有文章（--update-existing）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-andychen-net
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      HAS_SYNC_KEY: ${{ secrets.BLOG_SYNC_DEPLOY_KEY != '' }}
+      UPDATE_EXISTING: ${{ inputs.update_existing || false }}
+    steps:
+      - name: Checkout wendao
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install markdown
+        run: pip install markdown==3.7
+
+      - name: Decide mode
+        id: mode
+        run: |
+          if [ "$HAS_SYNC_KEY" = "true" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            echo "push=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "push=false" >> "$GITHUB_OUTPUT"
+            echo "只做 dry-run：BLOG_SYNC_DEPLOY_KEY 未配置，或不是 main 分支。"
+          fi
+
+      - name: Checkout Blog (read-only)
+        if: steps.mode.outputs.push != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: Andyccr/Blog
+          ref: main
+          path: blog-repo
+          persist-credentials: false
+
+      - name: Checkout Blog (with deploy key)
+        if: steps.mode.outputs.push == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: Andyccr/Blog
+          ref: main
+          path: blog-repo
+          ssh-key: ${{ secrets.BLOG_SYNC_DEPLOY_KEY }}
+
+      - name: Run sync
+        env:
+          DO_PUSH: ${{ steps.mode.outputs.push }}
+        run: |
+          ARGS="--wendao . --blog blog-repo --json-report sync-report.json"
+          if [ "$DO_PUSH" != "true" ]; then ARGS="$ARGS --dry-run"; fi
+          if [ "$UPDATE_EXISTING" = "true" ]; then ARGS="$ARGS --update-existing"; fi
+          python3 scripts/sync_andychen_net.py $ARGS
+
+      - name: Commit & push to Andyccr/Blog
+        if: steps.mode.outputs.push == 'true'
+        working-directory: blog-repo
+        run: |
+          git add -A
+          if git diff --cached --quiet; then echo "andychen.net 已是最新"; exit 0; fi
+          git -c user.name="Andyccr" -c user.email="andy@andyccr.com" commit -m "Sync from wendao ${GITHUB_SHA::7}"
+          git push origin HEAD:main
