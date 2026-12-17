@@ -1,0 +1,76 @@
+name: Build & deploy andyccr.com
+
+# 构建「问道」并发布到 Andyccr/andyccr.github.io（andyccr.com 根目录）。
+# 需要仓库 secret PAGES_DEPLOY_TOKEN（细粒度 PAT，仅授权 Andyccr/andyccr.github.io 的 Contents: Read and write）。
+# 没有这个 secret 时只构建、不推送。
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-andyccr-com
+  cancel-in-progress: false
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    env:
+      HUGO_VERSION: 0.151.2
+      SITE_URL: https://andyccr.com/
+      HAS_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN != '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Hugo
+        run: |
+          wget -q -O "${RUNNER_TEMP}/hugo.deb" \
+            "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-amd64.deb"
+          sudo dpkg -i "${RUNNER_TEMP}/hugo.deb"
+          hugo version
+
+      - name: Build
+        env:
+          HUGO_ENVIRONMENT: production
+          HUGO_CACHEDIR: ${{ runner.temp }}/hugo_cache
+        run: |
+          hugo --gc --minify --baseURL "${SITE_URL}"
+          # GitHub Pages 用户站：根目录需要 CNAME、.nojekyll 和 404.html
+          echo "andyccr.com" > public/CNAME
+          touch public/.nojekyll
+          [ -f public/404.html ] || cp public/zhs/404.html public/404.html
+          # 防止和旧站 /post/ 路径冲突（旧链接由 Cloudflare 301 到 archive.andyccr.com）
+          if [ -e public/post ]; then echo "::error::public/post 存在，会与旧站跳转规则冲突"; exit 1; fi
+          ls public
+
+      - name: Skip deploy (no token or not main)
+        if: env.HAS_DEPLOY_TOKEN != 'true' || github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+        run: echo "只构建不发布：PAGES_DEPLOY_TOKEN 未配置，或不是 main 分支的 push。"
+
+      - name: Checkout andyccr.github.io
+        if: env.HAS_DEPLOY_TOKEN == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/checkout@v4
+        with:
+          repository: Andyccr/andyccr.github.io
+          ref: main
+          token: ${{ secrets.PAGES_DEPLOY_TOKEN }}
+          path: pages-repo
+
+      - name: Publish to andyccr.github.io
+        if: env.HAS_DEPLOY_TOKEN == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          # 旧站已打 tag pre-wendao-backup（2564e77），并已归档到 archive.andyccr.com
+          rsync -a --delete --exclude ".git" public/ pages-repo/
+          cd pages-repo
+          git add -A
+          if git diff --cached --quiet; then echo "没有变化"; exit 0; fi
+          git -c user.name="Andyccr" -c user.email="andy@andyccr.com" commit -m "Deploy wendao ${GITHUB_SHA::7}"
+          git push origin HEAD:main
